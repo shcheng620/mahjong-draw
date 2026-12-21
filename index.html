@@ -84,15 +84,34 @@
     color:var(--muted);
   }
 
-  .source{
-    margin-top:8px;
-    display:inline-block;
-    padding:3px 10px;
-    border-radius:10px;
+  .status{
+    margin-top:9px;
+    display:inline-flex;
+    align-items:center;
+    gap:6px;
+    padding:4px 12px;
+    border-radius:12px;
     font-size:11px;
     color:#8f8878;
     border:1px solid rgba(255,255,255,.08);
+    background:none;
+    font-family:inherit;
+    cursor:pointer;
   }
+
+  .status .dot{
+    width:6px;
+    height:6px;
+    border-radius:50%;
+    background:#7d7669;
+    transition:background .2s ease;
+  }
+
+  .status.synced .dot{ background:#7fbf8a; }
+  .status.syncing .dot{ background:#d8bd84; }
+  .status.offline .dot{ background:#c98b6f; }
+  .status.unsaved{ color:#c9a86f; border-color:rgba(201,168,111,.3); }
+  .status.unsaved .dot{ background:#c9a86f; }
 
   .board{
     display:flex;
@@ -454,7 +473,9 @@
   <header class="hero">
     <h1>麻将抽签</h1>
     <p><span id="totalLabel">签库 50 支</span><span> · 每次随机四签</span></p>
-    <div class="source" id="sourceLabel">共享库</div>
+    <button class="status" id="status" type="button">
+      <span class="dot"></span><span id="statusText">连接中…</span>
+    </button>
   </header>
 
   <main class="board" id="board"></main>
@@ -477,7 +498,7 @@
     <button class="done" id="doneBtn" type="button">完成</button>
   </div>
 
-  <p class="sheet-hint">点文字直接改，改动存在本机。要让群里所有人看到同一份，改完点「生成共享链接」发到群里。</p>
+  <p class="sheet-hint">改动会自动同步到云端，所有人打开看到的是同一份；别人改了，你这儿最多 15 秒自动更新。</p>
 
   <div class="sheet-body" id="optionList"></div>
 
@@ -488,7 +509,7 @@
     </div>
 
     <div class="tools">
-      <button class="tool primary" id="shareBtn" type="button">生成共享链接</button>
+      <button class="tool primary" id="pullBtn" type="button">立即同步</button>
       <button class="tool" id="copyTextBtn" type="button">复制清单</button>
       <button class="tool" id="importToggle" type="button">粘贴导入</button>
       <button class="tool warn" id="resetBtn" type="button">恢复默认 50 条</button>
@@ -505,7 +526,7 @@
 
 <script>
 /* ============================================================
-   默认签库：50 条麻将技能玩法
+   默认签库：50 条麻将技能玩法（云端为空时的兜底）
    ============================================================ */
 const DEFAULT_OPTIONS = [
   '本局全程蹲着打牌，不准坐下',
@@ -560,11 +581,14 @@ const DEFAULT_OPTIONS = [
   '本局全程开着手机录音，留作证据'
 ];
 
+const SYNC_API = 'https://mahjong-draw-sync.pages.dev/api';
+
 const DRAW_COUNT = 4;
 const ROLL_INTERVAL = 60;
 const SETTLE_TICKS = [12, 15, 18, 21];
-const STORE_KEY = 'mahjong.draw.options.v1';
-const DIRTY_KEY = 'mahjong.draw.dirty.v1';
+const POLL_MS = 15000;
+const PUSH_DELAY = 900;
+const CACHE_KEY = 'mahjong.draw.cache.v1';
 
 const board = document.getElementById('board');
 const drawBtn = document.getElementById('drawBtn');
@@ -572,7 +596,8 @@ const copyBtn = document.getElementById('copyBtn');
 const clearBtn = document.getElementById('clearBtn');
 const subActions = document.getElementById('subActions');
 const totalLabel = document.getElementById('totalLabel');
-const sourceLabel = document.getElementById('sourceLabel');
+const statusBtn = document.getElementById('status');
+const statusText = document.getElementById('statusText');
 const toastEl = document.getElementById('toast');
 
 const manageBtn = document.getElementById('manageBtn');
@@ -581,7 +606,7 @@ const doneBtn = document.getElementById('doneBtn');
 const optionList = document.getElementById('optionList');
 const newInput = document.getElementById('newInput');
 const addBtn = document.getElementById('addBtn');
-const shareBtn = document.getElementById('shareBtn');
+const pullBtn = document.getElementById('pullBtn');
 const copyTextBtn = document.getElementById('copyTextBtn');
 const importToggle = document.getElementById('importToggle');
 const importBox = document.getElementById('importBox');
@@ -590,13 +615,18 @@ const importConfirm = document.getElementById('importConfirm');
 const resetBtn = document.getElementById('resetBtn');
 
 let options = DEFAULT_OPTIONS.slice();
-let source = '共享库';
+let rev = 0;
 let slots = [];
 let timer = null;
 let drawing = false;
 let picked = [];
 
-/* ===== 工具 ===== */
+let pushTimer = null;
+let pollTimer = null;
+let pushing = false;
+let pushAgain = false;
+
+/* ===== 基础工具 ===== */
 function toast(msg) {
   toastEl.textContent = msg;
   toastEl.classList.add('show');
@@ -604,30 +634,9 @@ function toast(msg) {
   toast._t = setTimeout(function () { toastEl.classList.remove('show'); }, 2000);
 }
 
-function utf8ToBase64(str) {
-  let bytes;
-  if (window.TextEncoder) {
-    bytes = new TextEncoder().encode(str);
-  } else {
-    const esc = unescape(encodeURIComponent(str));
-    bytes = new Uint8Array(esc.length);
-    for (let i = 0; i < esc.length; i += 1) bytes[i] = esc.charCodeAt(i);
-  }
-  let bin = '';
-  for (let i = 0; i < bytes.length; i += 1) bin += String.fromCharCode(bytes[i]);
-  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-}
-
-function base64ToUtf8(b64) {
-  let s = b64.replace(/-/g, '+').replace(/_/g, '/');
-  while (s.length % 4) s += '=';
-  const bin = atob(s);
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
-  if (window.TextDecoder) return new TextDecoder().decode(bytes);
-  let esc = '';
-  for (let i = 0; i < bytes.length; i += 1) esc += '%' + ('00' + bytes[i].toString(16)).slice(-2);
-  return decodeURIComponent(esc);
+function setStatus(kind, text) {
+  statusBtn.className = 'status ' + kind;
+  statusText.textContent = text;
 }
 
 function copyText(text) {
@@ -658,44 +667,42 @@ function legacyCopy(text) {
   return ok;
 }
 
-function saveLocal() {
-  try {
-    localStorage.setItem(STORE_KEY, JSON.stringify(options));
-    localStorage.setItem(DIRTY_KEY, '1');
-  } catch (e) {}
+function cacheLocal() {
+  try { localStorage.setItem(CACHE_KEY, JSON.stringify(options)); } catch (e) {}
 }
 
-function readLocal() {
+function readCache() {
   try {
-    const raw = localStorage.getItem(STORE_KEY);
-    if (!raw) return null;
-    const arr = JSON.parse(raw);
-    if (Array.isArray(arr)) {
+    const arr = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null');
+    if (Array.isArray(arr) && arr.length) {
       return arr.filter(function (t) { return typeof t === 'string'; });
     }
   } catch (e) {}
   return null;
 }
 
-function isDirty() {
-  try { return localStorage.getItem(DIRTY_KEY) === '1'; } catch (e) { return false; }
+/* ===== 云端读写 ===== */
+function apiGet() {
+  return fetch(SYNC_API + '?t=' + Date.now(), { cache: 'no-store' })
+    .then(function (r) {
+      if (!r.ok) throw new Error('http ' + r.status);
+      return r.json();
+    });
 }
 
-/* ===== 加载顺序：链接数据 > 本机修改 > 共享库 > 默认 ===== */
-function loadFromHash() {
-  const m = /[#&]d=([A-Za-z0-9\-_]+)/.exec(location.hash || '');
-  if (!m) return null;
-  try {
-    const data = JSON.parse(base64ToUtf8(m[1]));
-    const list = Array.isArray(data) ? data : (data && data.o);
-    if (Array.isArray(list) && list.length) {
-      return list.filter(function (t) { return typeof t === 'string' && t.trim(); });
-    }
-  } catch (e) {}
-  return null;
+function apiPost(list, baseRev) {
+  return fetch(SYNC_API, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ options: list, rev: baseRev })
+  }).then(function (r) {
+    return r.json().catch(function () { return {}; }).then(function (data) {
+      return { status: r.status, data: data };
+    });
+  });
 }
 
-function loadRemote() {
+function loadSeed() {
   return fetch('./options.json?t=' + Date.now(), { cache: 'no-store' })
     .then(function (r) { return r.ok ? r.json() : null; })
     .then(function (data) {
@@ -707,42 +714,106 @@ function loadRemote() {
     .catch(function () { return null; });
 }
 
-function initOptions() {
-  const fromHash = loadFromHash();
-  if (fromHash) {
-    options = fromHash;
-    source = '共享链接';
-    updateCounts();
-    return;
-  }
-
-  if (isDirty()) {
-    const local = readLocal();
-    if (local && local.length) {
-      options = local;
-      source = '本机修改';
-      updateCounts();
-      return;
-    }
-  }
-
-  loadRemote().then(function (remote) {
-    if (remote) {
-      options = remote;
-      source = '共享库';
+async function boot() {
+  try {
+    const d = await apiGet();
+    if (Array.isArray(d.options) && d.options.length) {
+      options = d.options;
+      rev = Number(d.rev) || 0;
+      setStatus('synced', '已同步');
     } else {
-      const local = readLocal();
-      options = (local && local.length) ? local : DEFAULT_OPTIONS.slice();
-      source = (local && local.length) ? '本机' : '内置默认';
+      const seed = (await loadSeed()) || readCache() || DEFAULT_OPTIONS.slice();
+      options = seed;
+      rev = 0;
+      await pushNow(true);
     }
-    updateCounts();
-  });
+  } catch (e) {
+    const seed = (await loadSeed()) || readCache() || DEFAULT_OPTIONS.slice();
+    options = seed;
+    setStatus('offline', '离线 · 点此重试');
+  }
+
+  cacheLocal();
+  updateCounts();
+  startPoll();
 }
 
-/* ===== 界面 ===== */
+async function pushNow(silent) {
+  if (pushing) { pushAgain = true; return; }
+  pushing = true;
+  if (!silent) setStatus('syncing', '同步中…');
+
+  try {
+    const res = await apiPost(options, rev);
+
+    if (res.status === 200 && res.data.ok) {
+      rev = Number(res.data.rev) || rev;
+      cacheLocal();
+      setStatus('synced', '已同步');
+    } else if (res.status === 409) {
+      rev = Number(res.data.rev) || rev;
+      const retry = await apiPost(options, rev);
+      if (retry.status === 200 && retry.data.ok) {
+        rev = Number(retry.data.rev) || rev;
+        cacheLocal();
+        setStatus('synced', '已同步');
+        toast('已合并到最新版本');
+      } else {
+        setStatus('unsaved', '待同步 · 点此重试');
+      }
+    } else {
+      setStatus('unsaved', '待同步 · 点此重试');
+    }
+  } catch (e) {
+    setStatus('offline', '离线 · 点此重试');
+  }
+
+  pushing = false;
+  if (pushAgain) {
+    pushAgain = false;
+    pushNow(true);
+  }
+}
+
+function schedulePush() {
+  cacheLocal();
+  clearTimeout(pushTimer);
+  pushTimer = setTimeout(function () { pushNow(false); }, PUSH_DELAY);
+}
+
+function startPoll() {
+  clearInterval(pollTimer);
+  pollTimer = setInterval(pollOnce, POLL_MS);
+}
+
+async function pollOnce() {
+  if (document.hidden || pushing) return;
+
+  const active = document.activeElement;
+  if (active && active.className === 'opt-input') return;
+
+  try {
+    const d = await apiGet();
+    const serverRev = Number(d.rev) || 0;
+    if (Array.isArray(d.options) && d.options.length && serverRev !== rev) {
+      options = d.options;
+      rev = serverRev;
+      cacheLocal();
+      updateCounts();
+      if (!sheet.hidden) renderList();
+      setStatus('synced', '已同步');
+      toast('已载入最新签库');
+    } else {
+      setStatus('synced', '已同步');
+    }
+  } catch (e) {
+    setStatus('offline', '离线 · 点此重试');
+  }
+}
+
+/* ===== 抽签 ===== */
 function updateCounts() {
   totalLabel.textContent = '签库 ' + options.length + ' 支';
-  sourceLabel.textContent = source;
 }
 
 function buildBoard() {
@@ -892,12 +963,6 @@ function renderList() {
   updateCounts();
 }
 
-function markDirty() {
-  source = '本机修改';
-  saveLocal();
-  updateCounts();
-}
-
 function openSheet() {
   clearResult();
   renderList();
@@ -918,7 +983,7 @@ function closeSheet() {
   if (cleaned.length !== before) {
     options = cleaned;
     renderList();
-    markDirty();
+    schedulePush();
     toast('已清理空行和重复项');
   }
 
@@ -933,7 +998,8 @@ optionList.addEventListener('input', function (e) {
   const i = Number(el.getAttribute('data-index'));
   if (isNaN(i) || i < 0 || i >= options.length) return;
   options[i] = el.value;
-  markDirty();
+  updateCounts();
+  schedulePush();
 });
 
 optionList.addEventListener('click', function (e) {
@@ -942,8 +1008,8 @@ optionList.addEventListener('click', function (e) {
   const i = Number(el.getAttribute('data-del'));
   if (isNaN(i)) return;
   options.splice(i, 1);
-  markDirty();
   renderList();
+  schedulePush();
 });
 
 function addOption() {
@@ -954,34 +1020,13 @@ function addOption() {
     return;
   }
   options.push(text);
-  markDirty();
   renderList();
+  schedulePush();
   newInput.value = '';
   setTimeout(function () {
     optionList.scrollTop = optionList.scrollHeight;
   }, 30);
   toast('已添加');
-}
-
-/* ===== 分享 ===== */
-function buildShareUrl() {
-  const payload = { v: 1, o: options };
-  const enc = utf8ToBase64(JSON.stringify(payload));
-  const base = location.origin + location.pathname;
-  return base + '#d=' + enc;
-}
-
-function shareLink() {
-  const url = buildShareUrl();
-  if (url.length > 7000) {
-    toast('选项太多，链接过长，请改用「复制清单」发群里');
-    return;
-  }
-  copyText(url).then(function () {
-    toast('共享链接已复制，发到群里即可');
-  }).catch(function () {
-    toast('复制失败，请手动长按复制');
-  });
 }
 
 function copyList() {
@@ -1014,8 +1059,17 @@ clearBtn.addEventListener('click', clearResult);
 manageBtn.addEventListener('click', openSheet);
 doneBtn.addEventListener('click', closeSheet);
 addBtn.addEventListener('click', addOption);
-shareBtn.addEventListener('click', shareLink);
 copyTextBtn.addEventListener('click', copyList);
+
+statusBtn.addEventListener('click', function () {
+  pollOnce();
+  toast('正在检查云端…');
+});
+
+pullBtn.addEventListener('click', function () {
+  pollOnce();
+  toast('正在同步…');
+});
 
 newInput.addEventListener('keydown', function (e) {
   if (e.key === 'Enter') {
@@ -1036,8 +1090,8 @@ importConfirm.addEventListener('click', function () {
     return;
   }
   options = list.slice(0, 200);
-  markDirty();
   renderList();
+  schedulePush();
   importArea.value = '';
   importBox.hidden = true;
   toast('已导入 ' + options.length + ' 条');
@@ -1061,25 +1115,30 @@ resetBtn.addEventListener('click', function () {
   resetBtn.textContent = '恢复默认 50 条';
 
   options = DEFAULT_OPTIONS.slice();
-  markDirty();
   renderList();
+  schedulePush();
   toast('已恢复默认 50 条');
 });
 
 document.addEventListener('visibilitychange', function () {
-  if (document.hidden && timer) {
-    clearInterval(timer);
-    timer = null;
-    drawing = false;
-    drawBtn.disabled = false;
-    drawBtn.classList.remove('busy');
-    drawBtn.textContent = picked.length ? '再抽一次' : '开始抽签';
+  if (document.hidden) {
+    if (timer) {
+      clearInterval(timer);
+      timer = null;
+      drawing = false;
+      drawBtn.disabled = false;
+      drawBtn.classList.remove('busy');
+      drawBtn.textContent = picked.length ? '再抽一次' : '开始抽签';
+    }
+  } else {
+    pollOnce();
   }
 });
 
 /* ===== 启动 ===== */
 buildBoard();
-initOptions();
+updateCounts();
+boot();
 </script>
 
 </body>
