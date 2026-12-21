@@ -1,0 +1,1086 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0d0e12">
+<meta name="format-detection" content="telephone=no">
+<title>麻将抽签</title>
+<style>
+  :root{
+    --bg:#0d0e12;
+    --gold:#f0d9a8;
+    --gold-deep:#d8bd84;
+    --text:#f5eddd;
+    --muted:#8b8578;
+    --dim:#5f5a52;
+  }
+
+  *{ box-sizing:border-box; }
+
+  html,body{ margin:0; height:100%; }
+
+  body{
+    background:
+      radial-gradient(120% 55% at 50% 0%, rgba(240,217,168,.10), rgba(13,14,18,0) 62%),
+      var(--bg);
+    color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    -webkit-font-smoothing:antialiased;
+    -webkit-tap-highlight-color:transparent;
+    overflow-x:hidden;
+  }
+
+  .wrap{
+    min-height:100vh;
+    min-height:100dvh;
+    display:flex;
+    flex-direction:column;
+    padding:calc(env(safe-area-inset-top, 0px) + 14px) 22px calc(env(safe-area-inset-bottom, 0px) + 20px);
+  }
+
+  .topbar{
+    display:flex;
+    justify-content:flex-end;
+    margin-bottom:6px;
+  }
+
+  .manage{
+    display:inline-flex;
+    align-items:center;
+    gap:6px;
+    padding:7px 14px;
+    border-radius:16px;
+    border:1px solid rgba(240,217,168,.26);
+    background:rgba(240,217,168,.06);
+    color:var(--gold);
+    font-family:inherit;
+    font-size:12px;
+    letter-spacing:.04em;
+    cursor:pointer;
+  }
+
+  .manage:active{ background:rgba(240,217,168,.14); }
+
+  .hero{
+    text-align:center;
+    margin:4px 0 26px;
+  }
+
+  .hero h1{
+    margin:0;
+    font-family:"Songti SC","STSong","SimSun",Georgia,serif;
+    font-size:34px;
+    font-weight:600;
+    letter-spacing:.36em;
+    text-indent:.36em;
+    color:var(--gold);
+  }
+
+  .hero p{
+    margin:10px 0 0;
+    font-size:12px;
+    letter-spacing:.08em;
+    color:var(--muted);
+  }
+
+  .source{
+    margin-top:8px;
+    display:inline-block;
+    padding:3px 10px;
+    border-radius:10px;
+    font-size:11px;
+    color:#8f8878;
+    border:1px solid rgba(255,255,255,.08);
+  }
+
+  .board{
+    display:flex;
+    flex-direction:column;
+    gap:12px;
+    flex:0 0 auto;
+  }
+
+  .slot{
+    display:flex;
+    align-items:center;
+    gap:14px;
+    min-height:74px;
+    padding:14px 18px;
+    border-radius:16px;
+    background:rgba(255,255,255,.04);
+    border:1px solid rgba(240,217,168,.14);
+    transition:background .28s ease, border-color .28s ease, box-shadow .28s ease;
+  }
+
+  .slot.ready{
+    background:rgba(240,217,168,.09);
+    border-color:rgba(240,217,168,.48);
+    box-shadow:0 0 22px rgba(240,217,168,.14);
+    animation:pop .34s ease;
+  }
+
+  @keyframes pop{
+    0%{ transform:scale(.99); }
+    55%{ transform:scale(1.018); }
+    100%{ transform:scale(1); }
+  }
+
+  .slot .no{
+    flex:0 0 auto;
+    width:28px;
+    height:28px;
+    border-radius:50%;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    font-size:13px;
+    color:#0d0e12;
+    background:#6f6656;
+    transition:background .28s ease;
+  }
+
+  .slot.ready .no{ background:var(--gold); }
+
+  .slot .txt{
+    flex:1;
+    min-width:0;
+    font-size:17px;
+    line-height:1.4;
+    color:#cfc7b6;
+    word-break:break-word;
+  }
+
+  .slot.ready .txt{
+    color:#fff8ea;
+    font-weight:600;
+  }
+
+  .draw-area{ margin-top:28px; }
+
+  .btn{
+    display:block;
+    width:100%;
+    height:52px;
+    border:0;
+    border-radius:26px;
+    font-family:inherit;
+    font-size:16px;
+    font-weight:600;
+    letter-spacing:.28em;
+    text-indent:.28em;
+    color:#0d0e12;
+    background:linear-gradient(180deg, #f7e8c6 0%, var(--gold-deep) 100%);
+    box-shadow:0 10px 26px rgba(216,189,132,.22);
+    cursor:pointer;
+    transition:opacity .2s ease, transform .1s ease, box-shadow .2s ease;
+  }
+
+  .btn:active{ transform:scale(.985); }
+
+  .btn.busy{
+    opacity:.55;
+    box-shadow:none;
+  }
+
+  .sub{
+    display:flex;
+    justify-content:center;
+    gap:28px;
+    margin-top:14px;
+  }
+
+  .sub[hidden]{ display:none; }
+
+  .link{
+    background:none;
+    border:0;
+    padding:6px 2px;
+    font-family:inherit;
+    font-size:13px;
+    color:var(--muted);
+    border-bottom:1px solid rgba(139,133,120,.4);
+    cursor:pointer;
+  }
+
+  .tip{
+    margin:auto 0 0;
+    padding-top:26px;
+    text-align:center;
+    font-size:11px;
+    letter-spacing:.06em;
+    color:var(--dim);
+  }
+
+  /* ===== 管理面板 ===== */
+  .sheet{
+    position:fixed;
+    top:0;
+    left:0;
+    right:0;
+    bottom:0;
+    z-index:20;
+    display:flex;
+    flex-direction:column;
+    background:#101116;
+    animation:sheetIn .24s ease;
+  }
+
+  .sheet[hidden]{ display:none; }
+
+  @keyframes sheetIn{
+    from{ opacity:0; transform:translateY(18px); }
+    to{ opacity:1; transform:translateY(0); }
+  }
+
+  .sheet-head{
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:12px;
+    padding:calc(env(safe-area-inset-top, 0px) + 16px) 18px 12px;
+    border-bottom:1px solid rgba(255,255,255,.06);
+  }
+
+  .sheet-head h2{
+    margin:0;
+    font-family:"Songti SC","STSong","SimSun",serif;
+    font-size:17px;
+    font-weight:600;
+    letter-spacing:.12em;
+    color:var(--gold);
+  }
+
+  .done{
+    background:none;
+    border:0;
+    padding:8px 4px;
+    font-family:inherit;
+    font-size:14px;
+    color:var(--gold);
+    cursor:pointer;
+  }
+
+  .sheet-hint{
+    margin:0;
+    padding:12px 18px 6px;
+    font-size:12px;
+    line-height:1.7;
+    color:var(--dim);
+  }
+
+  .sheet-body{
+    flex:1;
+    overflow-y:auto;
+    -webkit-overflow-scrolling:touch;
+    padding:4px 18px 12px;
+  }
+
+  .opt-row{
+    display:flex;
+    align-items:center;
+    gap:10px;
+    padding:7px 0;
+    border-bottom:1px solid rgba(255,255,255,.055);
+  }
+
+  .opt-no{
+    flex:0 0 20px;
+    font-size:11px;
+    color:var(--dim);
+    text-align:right;
+  }
+
+  .opt-input{
+    flex:1;
+    min-width:0;
+    padding:10px 12px;
+    border-radius:10px;
+    border:1px solid rgba(255,255,255,.09);
+    background:rgba(255,255,255,.045);
+    color:var(--text);
+    font-family:inherit;
+    font-size:14px;
+    outline:none;
+    transition:border-color .2s ease, background .2s ease;
+  }
+
+  .opt-input:focus{
+    border-color:rgba(240,217,168,.5);
+    background:rgba(240,217,168,.07);
+  }
+
+  .opt-del{
+    flex:0 0 auto;
+    padding:8px 6px;
+    border:0;
+    background:none;
+    color:#a8745f;
+    font-family:inherit;
+    font-size:13px;
+    cursor:pointer;
+  }
+
+  .sheet-empty{
+    padding:36px 4px;
+    text-align:center;
+    font-size:13px;
+    color:var(--dim);
+  }
+
+  .sheet-foot{
+    padding:12px 18px calc(env(safe-area-inset-bottom, 0px) + 12px);
+    border-top:1px solid rgba(255,255,255,.06);
+    background:#0d0e12;
+    max-height:52vh;
+    overflow-y:auto;
+  }
+
+  .new-row{
+    display:flex;
+    gap:10px;
+  }
+
+  .new-input{
+    flex:1;
+    min-width:0;
+    height:42px;
+    padding:0 14px;
+    border-radius:21px;
+    border:1px solid rgba(255,255,255,.1);
+    background:rgba(255,255,255,.05);
+    color:var(--text);
+    font-family:inherit;
+    font-size:14px;
+    outline:none;
+  }
+
+  .new-input:focus{ border-color:rgba(240,217,168,.45); }
+
+  .add-btn{
+    flex:0 0 auto;
+    height:42px;
+    padding:0 20px;
+    border:0;
+    border-radius:21px;
+    font-family:inherit;
+    font-size:14px;
+    font-weight:600;
+    color:#0d0e12;
+    background:linear-gradient(180deg, #f7e8c6 0%, var(--gold-deep) 100%);
+    cursor:pointer;
+  }
+
+  .tools{
+    display:flex;
+    flex-wrap:wrap;
+    gap:8px;
+    margin-top:10px;
+  }
+
+  .tool{
+    flex:1 1 auto;
+    min-width:44%;
+    padding:10px 8px;
+    border-radius:12px;
+    border:1px solid rgba(255,255,255,.1);
+    background:rgba(255,255,255,.04);
+    color:#cfc7b6;
+    font-family:inherit;
+    font-size:13px;
+    cursor:pointer;
+  }
+
+  .tool.primary{
+    border-color:rgba(240,217,168,.42);
+    color:var(--gold);
+    background:rgba(240,217,168,.08);
+  }
+
+  .tool.warn{ color:#c98b6f; border-color:rgba(201,139,111,.4); }
+
+  .import-box{ margin-top:10px; }
+
+  .import-box[hidden]{ display:none; }
+
+  .import-area{
+    width:100%;
+    height:110px;
+    padding:10px 12px;
+    border-radius:12px;
+    border:1px solid rgba(255,255,255,.1);
+    background:rgba(255,255,255,.04);
+    color:var(--text);
+    font-family:inherit;
+    font-size:13px;
+    line-height:1.6;
+    resize:none;
+    outline:none;
+  }
+
+  .toast{
+    position:fixed;
+    left:50%;
+    bottom:16%;
+    transform:translate(-50%, 10px);
+    opacity:0;
+    pointer-events:none;
+    padding:9px 18px;
+    border-radius:20px;
+    background:rgba(0,0,0,.86);
+    color:#fff;
+    font-size:13px;
+    transition:opacity .22s ease, transform .22s ease;
+    z-index:40;
+    max-width:80vw;
+    text-align:center;
+  }
+
+  .toast.show{
+    opacity:1;
+    transform:translate(-50%, 0);
+  }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <div class="topbar">
+    <button class="manage" id="manageBtn" type="button">
+      <span>管理选项</span>
+    </button>
+  </div>
+
+  <header class="hero">
+    <h1>麻将抽签</h1>
+    <p><span id="totalLabel">签库 50 支</span><span> · 每次随机四签</span></p>
+    <div class="source" id="sourceLabel">共享库</div>
+  </header>
+
+  <main class="board" id="board"></main>
+
+  <div class="draw-area">
+    <button class="btn" id="drawBtn" type="button">开始抽签</button>
+    <div class="sub" id="subActions" hidden>
+      <button class="link" id="copyBtn" type="button">复制结果</button>
+      <button class="link" id="clearBtn" type="button">清空</button>
+    </div>
+  </div>
+
+  <footer class="tip">四签不重复 · 结果按抽取顺序排列</footer>
+</div>
+
+<!-- ===== 管理面板 ===== -->
+<section class="sheet" id="sheet" hidden>
+  <div class="sheet-head">
+    <h2>管理签库</h2>
+    <button class="done" id="doneBtn" type="button">完成</button>
+  </div>
+
+  <p class="sheet-hint">点文字直接改，改动存在本机。要让群里所有人看到同一份，改完点「生成共享链接」发到群里。</p>
+
+  <div class="sheet-body" id="optionList"></div>
+
+  <div class="sheet-foot">
+    <div class="new-row">
+      <input class="new-input" id="newInput" type="text" maxlength="40" placeholder="新增一条，例如：本局蹲着打牌">
+      <button class="add-btn" id="addBtn" type="button">添加</button>
+    </div>
+
+    <div class="tools">
+      <button class="tool primary" id="shareBtn" type="button">生成共享链接</button>
+      <button class="tool" id="copyTextBtn" type="button">复制清单</button>
+      <button class="tool" id="importToggle" type="button">粘贴导入</button>
+      <button class="tool warn" id="resetBtn" type="button">恢复默认 50 条</button>
+    </div>
+
+    <div class="import-box" id="importBox" hidden>
+      <textarea class="import-area" id="importArea" placeholder="把清单粘在这里，一行一条，粘完点下面的按钮"></textarea>
+      <button class="tool primary" id="importConfirm" type="button" style="width:100%;margin-top:8px;">用这些内容替换签库</button>
+    </div>
+  </div>
+</section>
+
+<div class="toast" id="toast"></div>
+
+<script>
+/* ============================================================
+   默认签库：50 条麻将技能玩法
+   ============================================================ */
+const DEFAULT_OPTIONS = [
+  '本局全程蹲着打牌，不准坐下',
+  '本局只能用左手摸牌、出牌',
+  '本局全程站着打，椅子推到一边',
+  '本局后背不靠椅背，悬空坐到底',
+  '本局摸牌必须站起来，坐下才准出',
+  '本局只能用拇指和食指两张指头捏牌',
+  '本局下巴贴着桌沿打完整局',
+  '本局全程单脚着地，另一只脚悬空',
+  '本局左臂一直搭在椅背上，不准拿下',
+  '本局不许低头看牌，牌要举到与眼睛齐平',
+  '本局每次出牌都要报出牌名',
+  '本局全程不准说话，只用手势交流',
+  '本局每摸一张牌都要念一句“恭喜发财”',
+  '本局每次碰牌都要喊“碰得好”',
+  '本局全程用方言报牌',
+  '本局每次出牌前先夸上一家一句',
+  '本局只能压低声音说话，全程气声',
+  '本局每次胡牌都要说“谢谢大家”',
+  '本局摸牌前必须先敲一下桌面',
+  '本局出牌必须甩到牌墙正中间',
+  '本局手牌必须码成一条直线，歪了就重码',
+  '本局摸到的牌先扣桌上，数三下再翻',
+  '本局每次出牌前先深呼吸一次',
+  '本局手牌按花色大小排好才准出牌',
+  '本局出牌必须把牌立起来再放倒',
+  '本局全程不许把牌拿离桌面',
+  '本局出牌限时 3 秒，超时算自动过',
+  '本局每次出牌前默数三秒',
+  '本局全程不许催任何人',
+  '本局摸牌后立刻出手，不许犹豫',
+  '本局能碰也不准碰',
+  '本局不准吃牌',
+  '本局不准杠牌',
+  '本局只有自摸才算胡，点炮不算',
+  '本局听牌了也不准报听',
+  '本局胡牌不准喊“胡”，只能举手',
+  '本局点炮，帮对家倒一次水',
+  '本局被别人碰一次，喝一口水',
+  '本局胡牌，下家给你捶背 30 秒',
+  '本局放炮，要给自己贴一张纸条',
+  '本局输分最多的人，负责洗下一轮牌',
+  '本局自摸，全场鼓掌十秒',
+  '本局有一次偷看对家一张牌的机会',
+  '本局可以跟牌墙换一张牌，限一次',
+  '本局可让下家替你摸一次牌',
+  '本局出牌后可收回一次，限一次',
+  '本局可指定一人全程不准说话',
+  '本局全程戴着墨镜打牌',
+  '本局耳朵上夹个夹子，胡了才能摘',
+  '本局全程开着手机录音，留作证据'
+];
+
+const DRAW_COUNT = 4;
+const ROLL_INTERVAL = 60;
+const SETTLE_TICKS = [12, 15, 18, 21];
+const STORE_KEY = 'mahjong.draw.options.v1';
+const DIRTY_KEY = 'mahjong.draw.dirty.v1';
+
+const board = document.getElementById('board');
+const drawBtn = document.getElementById('drawBtn');
+const copyBtn = document.getElementById('copyBtn');
+const clearBtn = document.getElementById('clearBtn');
+const subActions = document.getElementById('subActions');
+const totalLabel = document.getElementById('totalLabel');
+const sourceLabel = document.getElementById('sourceLabel');
+const toastEl = document.getElementById('toast');
+
+const manageBtn = document.getElementById('manageBtn');
+const sheet = document.getElementById('sheet');
+const doneBtn = document.getElementById('doneBtn');
+const optionList = document.getElementById('optionList');
+const newInput = document.getElementById('newInput');
+const addBtn = document.getElementById('addBtn');
+const shareBtn = document.getElementById('shareBtn');
+const copyTextBtn = document.getElementById('copyTextBtn');
+const importToggle = document.getElementById('importToggle');
+const importBox = document.getElementById('importBox');
+const importArea = document.getElementById('importArea');
+const importConfirm = document.getElementById('importConfirm');
+const resetBtn = document.getElementById('resetBtn');
+
+let options = DEFAULT_OPTIONS.slice();
+let source = '共享库';
+let slots = [];
+let timer = null;
+let drawing = false;
+let picked = [];
+
+/* ===== 工具 ===== */
+function toast(msg) {
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  clearTimeout(toast._t);
+  toast._t = setTimeout(function () { toastEl.classList.remove('show'); }, 2000);
+}
+
+function utf8ToBase64(str) {
+  let bytes;
+  if (window.TextEncoder) {
+    bytes = new TextEncoder().encode(str);
+  } else {
+    const esc = unescape(encodeURIComponent(str));
+    bytes = new Uint8Array(esc.length);
+    for (let i = 0; i < esc.length; i += 1) bytes[i] = esc.charCodeAt(i);
+  }
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 1) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function base64ToUtf8(b64) {
+  let s = b64.replace(/-/g, '+').replace(/_/g, '/');
+  while (s.length % 4) s += '=';
+  const bin = atob(s);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+  if (window.TextDecoder) return new TextDecoder().decode(bytes);
+  let esc = '';
+  for (let i = 0; i < bytes.length; i += 1) esc += '%' + ('00' + bytes[i].toString(16)).slice(-2);
+  return decodeURIComponent(esc);
+}
+
+function copyText(text) {
+  return new Promise(function (resolve, reject) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(resolve).catch(function () {
+        legacyCopy(text) ? resolve() : reject();
+      });
+      return;
+    }
+    legacyCopy(text) ? resolve() : reject();
+  });
+}
+
+function legacyCopy(text) {
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.setAttribute('readonly', '');
+  ta.style.position = 'fixed';
+  ta.style.left = '-9999px';
+  ta.style.top = '0';
+  document.body.appendChild(ta);
+  ta.select();
+  ta.setSelectionRange(0, text.length);
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch (e) {}
+  document.body.removeChild(ta);
+  return ok;
+}
+
+function saveLocal() {
+  try {
+    localStorage.setItem(STORE_KEY, JSON.stringify(options));
+    localStorage.setItem(DIRTY_KEY, '1');
+  } catch (e) {}
+}
+
+function readLocal() {
+  try {
+    const raw = localStorage.getItem(STORE_KEY);
+    if (!raw) return null;
+    const arr = JSON.parse(raw);
+    if (Array.isArray(arr)) {
+      return arr.filter(function (t) { return typeof t === 'string'; });
+    }
+  } catch (e) {}
+  return null;
+}
+
+function isDirty() {
+  try { return localStorage.getItem(DIRTY_KEY) === '1'; } catch (e) { return false; }
+}
+
+/* ===== 加载顺序：链接数据 > 本机修改 > 共享库 > 默认 ===== */
+function loadFromHash() {
+  const m = /[#&]d=([A-Za-z0-9\-_]+)/.exec(location.hash || '');
+  if (!m) return null;
+  try {
+    const data = JSON.parse(base64ToUtf8(m[1]));
+    const list = Array.isArray(data) ? data : (data && data.o);
+    if (Array.isArray(list) && list.length) {
+      return list.filter(function (t) { return typeof t === 'string' && t.trim(); });
+    }
+  } catch (e) {}
+  return null;
+}
+
+function loadRemote() {
+  return fetch('./options.json?t=' + Date.now(), { cache: 'no-store' })
+    .then(function (r) { return r.ok ? r.json() : null; })
+    .then(function (data) {
+      if (Array.isArray(data) && data.length) {
+        return data.filter(function (t) { return typeof t === 'string' && String(t).trim(); });
+      }
+      return null;
+    })
+    .catch(function () { return null; });
+}
+
+function initOptions() {
+  const fromHash = loadFromHash();
+  if (fromHash) {
+    options = fromHash;
+    source = '共享链接';
+    updateCounts();
+    return;
+  }
+
+  if (isDirty()) {
+    const local = readLocal();
+    if (local && local.length) {
+      options = local;
+      source = '本机修改';
+      updateCounts();
+      return;
+    }
+  }
+
+  loadRemote().then(function (remote) {
+    if (remote) {
+      options = remote;
+      source = '共享库';
+    } else {
+      const local = readLocal();
+      options = (local && local.length) ? local : DEFAULT_OPTIONS.slice();
+      source = (local && local.length) ? '本机' : '内置默认';
+    }
+    updateCounts();
+  });
+}
+
+/* ===== 界面 ===== */
+function updateCounts() {
+  totalLabel.textContent = '签库 ' + options.length + ' 支';
+  sourceLabel.textContent = source;
+}
+
+function buildBoard() {
+  board.innerHTML = '';
+  slots = [];
+  for (let i = 0; i < DRAW_COUNT; i += 1) {
+    const card = document.createElement('div');
+    card.className = 'slot';
+
+    const no = document.createElement('span');
+    no.className = 'no';
+    no.textContent = String(i + 1);
+
+    const txt = document.createElement('span');
+    txt.className = 'txt';
+    txt.textContent = '—';
+
+    card.appendChild(no);
+    card.appendChild(txt);
+    board.appendChild(card);
+
+    slots.push({ card: card, txt: txt });
+  }
+}
+
+function pickRandom(count) {
+  const pool = options.slice();
+  const out = [];
+  for (let i = 0; i < count && pool.length > 0; i += 1) {
+    const idx = Math.floor(Math.random() * pool.length);
+    out.push(pool.splice(idx, 1)[0]);
+  }
+  return out;
+}
+
+function resetSlots() {
+  slots.forEach(function (slot) {
+    slot.card.classList.remove('ready');
+    slot.txt.textContent = '—';
+  });
+}
+
+function startDraw() {
+  if (drawing) return;
+
+  if (options.length < DRAW_COUNT) {
+    toast('签库不足 4 条，先去「管理选项」加几条');
+    return;
+  }
+
+  if (navigator.vibrate) {
+    try { navigator.vibrate(12); } catch (e) {}
+  }
+
+  clearInterval(timer);
+  drawing = true;
+  picked = [];
+
+  resetSlots();
+  subActions.hidden = true;
+  drawBtn.disabled = true;
+  drawBtn.classList.add('busy');
+  drawBtn.textContent = '抽签中…';
+
+  const result = pickRandom(DRAW_COUNT);
+  const lastTick = SETTLE_TICKS[DRAW_COUNT - 1];
+  let tick = 0;
+
+  timer = setInterval(function () {
+    tick += 1;
+
+    for (let i = 0; i < DRAW_COUNT; i += 1) {
+      if (tick >= SETTLE_TICKS[i]) {
+        slots[i].txt.textContent = result[i];
+        slots[i].card.classList.add('ready');
+      } else {
+        slots[i].txt.textContent = options[Math.floor(Math.random() * options.length)];
+      }
+    }
+
+    if (tick >= lastTick) {
+      clearInterval(timer);
+      timer = null;
+      drawing = false;
+      picked = result;
+
+      drawBtn.disabled = false;
+      drawBtn.classList.remove('busy');
+      drawBtn.textContent = '再抽一次';
+      subActions.hidden = false;
+    }
+  }, ROLL_INTERVAL);
+}
+
+function clearResult() {
+  clearInterval(timer);
+  timer = null;
+  drawing = false;
+  picked = [];
+  resetSlots();
+  subActions.hidden = true;
+  drawBtn.disabled = false;
+  drawBtn.classList.remove('busy');
+  drawBtn.textContent = '开始抽签';
+}
+
+/* ===== 管理面板 ===== */
+function renderList() {
+  optionList.innerHTML = '';
+
+  if (!options.length) {
+    const empty = document.createElement('p');
+    empty.className = 'sheet-empty';
+    empty.textContent = '签库是空的，在下面加一条吧。';
+    optionList.appendChild(empty);
+    updateCounts();
+    return;
+  }
+
+  options.forEach(function (text, i) {
+    const row = document.createElement('div');
+    row.className = 'opt-row';
+
+    const no = document.createElement('span');
+    no.className = 'opt-no';
+    no.textContent = String(i + 1);
+
+    const input = document.createElement('input');
+    input.className = 'opt-input';
+    input.type = 'text';
+    input.maxLength = 40;
+    input.value = text;
+    input.setAttribute('data-index', String(i));
+
+    const del = document.createElement('button');
+    del.className = 'opt-del';
+    del.type = 'button';
+    del.textContent = '删';
+    del.setAttribute('data-del', String(i));
+
+    row.appendChild(no);
+    row.appendChild(input);
+    row.appendChild(del);
+    optionList.appendChild(row);
+  });
+
+  updateCounts();
+}
+
+function markDirty() {
+  source = '本机修改';
+  saveLocal();
+  updateCounts();
+}
+
+function openSheet() {
+  clearResult();
+  renderList();
+  sheet.hidden = false;
+  document.body.style.overflow = 'hidden';
+}
+
+function closeSheet() {
+  const before = options.length;
+  const seen = {};
+  const cleaned = [];
+  options.forEach(function (text) {
+    const t = String(text).trim();
+    if (!t || seen[t]) return;
+    seen[t] = true;
+    cleaned.push(t);
+  });
+  if (cleaned.length !== before) {
+    options = cleaned;
+    renderList();
+    markDirty();
+    toast('已清理空行和重复项');
+  }
+
+  sheet.hidden = true;
+  document.body.style.overflow = '';
+  updateCounts();
+}
+
+optionList.addEventListener('input', function (e) {
+  const el = e.target;
+  if (!el || el.className !== 'opt-input') return;
+  const i = Number(el.getAttribute('data-index'));
+  if (isNaN(i) || i < 0 || i >= options.length) return;
+  options[i] = el.value;
+  markDirty();
+});
+
+optionList.addEventListener('click', function (e) {
+  const el = e.target;
+  if (!el || el.className !== 'opt-del') return;
+  const i = Number(el.getAttribute('data-del'));
+  if (isNaN(i)) return;
+  options.splice(i, 1);
+  markDirty();
+  renderList();
+});
+
+function addOption() {
+  const text = newInput.value.trim();
+  if (!text) {
+    toast('先输入内容');
+    newInput.focus();
+    return;
+  }
+  options.push(text);
+  markDirty();
+  renderList();
+  newInput.value = '';
+  setTimeout(function () {
+    optionList.scrollTop = optionList.scrollHeight;
+  }, 30);
+  toast('已添加');
+}
+
+/* ===== 分享 ===== */
+function buildShareUrl() {
+  const payload = { v: 1, o: options };
+  const enc = utf8ToBase64(JSON.stringify(payload));
+  const base = location.origin + location.pathname;
+  return base + '#d=' + enc;
+}
+
+function shareLink() {
+  const url = buildShareUrl();
+  if (url.length > 7000) {
+    toast('选项太多，链接过长，请改用「复制清单」发群里');
+    return;
+  }
+  copyText(url).then(function () {
+    toast('共享链接已复制，发到群里即可');
+  }).catch(function () {
+    toast('复制失败，请手动长按复制');
+  });
+}
+
+function copyList() {
+  const text = options.map(function (t, i) { return (i + 1) + '. ' + t; }).join('\n');
+  copyText(text).then(function () {
+    toast('清单已复制 ' + options.length + ' 条');
+  }).catch(function () {
+    toast('复制失败，请手动长按复制');
+  });
+}
+
+function parseImport(raw) {
+  return raw.split(/\r?\n/)
+    .map(function (line) {
+      return line.replace(/^\s*\d+\s*[.、)．]\s*/, '').trim();
+    })
+    .filter(function (line) { return line.length > 0; });
+}
+
+/* ===== 事件 ===== */
+drawBtn.addEventListener('click', startDraw);
+
+copyBtn.addEventListener('click', function () {
+  if (!picked.length) { toast('先抽一次吧'); return; }
+  const text = picked.map(function (item, i) { return (i + 1) + '. ' + item; }).join('\n');
+  copyText(text).then(function () { toast('已复制'); }).catch(function () { toast('复制失败'); });
+});
+
+clearBtn.addEventListener('click', clearResult);
+manageBtn.addEventListener('click', openSheet);
+doneBtn.addEventListener('click', closeSheet);
+addBtn.addEventListener('click', addOption);
+shareBtn.addEventListener('click', shareLink);
+copyTextBtn.addEventListener('click', copyList);
+
+newInput.addEventListener('keydown', function (e) {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    addOption();
+  }
+});
+
+importToggle.addEventListener('click', function () {
+  importBox.hidden = !importBox.hidden;
+  if (!importBox.hidden) importArea.focus();
+});
+
+importConfirm.addEventListener('click', function () {
+  const list = parseImport(importArea.value);
+  if (!list.length) {
+    toast('没读到内容');
+    return;
+  }
+  options = list.slice(0, 200);
+  markDirty();
+  renderList();
+  importArea.value = '';
+  importBox.hidden = true;
+  toast('已导入 ' + options.length + ' 条');
+});
+
+let resetArmed = false;
+let resetTimer = null;
+resetBtn.addEventListener('click', function () {
+  if (!resetArmed) {
+    resetArmed = true;
+    resetBtn.textContent = '再点一次，恢复默认 50 条';
+    resetTimer = setTimeout(function () {
+      resetArmed = false;
+      resetBtn.textContent = '恢复默认 50 条';
+    }, 4000);
+    return;
+  }
+
+  clearTimeout(resetTimer);
+  resetArmed = false;
+  resetBtn.textContent = '恢复默认 50 条';
+
+  options = DEFAULT_OPTIONS.slice();
+  markDirty();
+  renderList();
+  toast('已恢复默认 50 条');
+});
+
+document.addEventListener('visibilitychange', function () {
+  if (document.hidden && timer) {
+    clearInterval(timer);
+    timer = null;
+    drawing = false;
+    drawBtn.disabled = false;
+    drawBtn.classList.remove('busy');
+    drawBtn.textContent = picked.length ? '再抽一次' : '开始抽签';
+  }
+});
+
+/* ===== 启动 ===== */
+buildBoard();
+initOptions();
+</script>
+
+</body>
+</html>
